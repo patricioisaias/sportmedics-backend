@@ -1,0 +1,5 @@
+# Perfil exclusivo para carga de datos de demostración ficticios (NO usar en producción).
+# Activar junto a dev: SPRING_PROFILES_ACTIVE=dev,demo
+app:
+  demo:
+    default-password: ${DEMO_DEFAULT_PASSWORD:Demo1234!}

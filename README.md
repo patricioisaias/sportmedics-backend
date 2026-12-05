@@ -102,6 +102,37 @@ Al arrancar:
 - **Swagger UI:** http://localhost:8080/swagger-ui.html
 - **Especificación OpenAPI 3 (JSON):** http://localhost:8080/v3/api-docs
 
+#### Cómo probar endpoints protegidos desde Swagger UI
+Swagger UI tiene habilitado el manejo automático de CSRF (`XSRF-TOKEN` / `X-XSRF-TOKEN`):
+1. Ejecuta **`GET /api/v1/auth/csrf`** una vez (emite la cookie `XSRF-TOKEN`).
+2. Ejecuta **`POST /api/v1/auth/login`** con tu usuario y contraseña (Swagger enviará automáticamente el header CSRF y guardará la cookie de sesión `SPORTMEDICS_SESSION`).
+3. Ya puedes ejecutar cualquier endpoint (`GET`, `POST`, `PUT`, `PATCH`) según el rol del usuario autenticado.
+
+---
+
+## Cargar datos de demostración (perfil `demo`)
+
+Para poblar la base local con datos ficticios realistas (3 usuarios, 14 alumnos, planes de membresía y pases diarios, membresías vigentes/por vencer/vencidas/becado/con descuento, pagos completos/parciales/anulados, pases diarios anónimos, gastos y asistencias opcionales):
+
+**Windows (PowerShell):**
+
+```powershell
+$env:SPRING_PROFILES_ACTIVE="dev,demo"
+.\mvnw.cmd spring-boot:run
+```
+
+**Linux / macOS (Bash):**
+
+```bash
+SPRING_PROFILES_ACTIVE=dev,demo ./mvnw spring-boot:run
+```
+
+**Usuarios demo creados (contraseña por defecto `Demo1234!`, configurable con `DEMO_DEFAULT_PASSWORD`):**
+- **`dueno.demo`** — rol `OWNER` (acceso completo, incluyendo dashboard financiero, gastos, planes, usuarios y anulación de pagos).
+- **`profe.camila`** y **`profe.diego`** — rol `TRAINER` (vista operativa, alumnos, membresías, registro de pagos, venta de pases diarios y asistencias).
+
+> El seeder solo corre con el perfil `demo` activo y es **idempotente**: si ya existen alumnos o planes en la base de datos, omite la carga automáticamente. Nunca activar `demo` en producción.
+
 ---
 
 ## Ejecutar pruebas
