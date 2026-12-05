@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.math.BigDecimal;
+import java.util.Collection;
 import java.util.List;
 
 public interface PaymentRepository extends JpaRepository<Payment, Long> {
@@ -25,6 +26,18 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
             """)
     BigDecimal sumAmountByMembershipIdAndStatus(
             @Param("membershipId") Long membershipId,
+            @Param("status") PaymentStatus status
+    );
+
+    @Query("""
+            SELECT p.membership.id, COALESCE(SUM(p.amount), 0)
+            FROM Payment p
+            WHERE p.membership.id IN :membershipIds
+              AND p.status = :status
+            GROUP BY p.membership.id
+            """)
+    List<Object[]> sumAmountByMembershipIdsAndStatus(
+            @Param("membershipIds") Collection<Long> membershipIds,
             @Param("status") PaymentStatus status
     );
 }

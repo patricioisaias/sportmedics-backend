@@ -1,6 +1,8 @@
 package cl.sportmedics.student.controller;
 
 import cl.sportmedics.common.enums.StudentStatus;
+import cl.sportmedics.membership.dto.MembershipResponse;
+import cl.sportmedics.membership.service.MembershipService;
 import cl.sportmedics.student.dto.ChangeStudentStatusRequest;
 import cl.sportmedics.student.dto.CreateStudentRequest;
 import cl.sportmedics.student.dto.StudentResponse;
@@ -27,6 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.net.URI;
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/students")
@@ -35,9 +38,11 @@ import java.net.URI;
 public class StudentController {
 
     private final StudentService studentService;
+    private final MembershipService membershipService;
 
-    public StudentController(StudentService studentService) {
+    public StudentController(StudentService studentService, MembershipService membershipService) {
         this.studentService = studentService;
+        this.membershipService = membershipService;
     }
 
     @GetMapping
@@ -54,6 +59,12 @@ public class StudentController {
     @Operation(summary = "Consultar ficha de un alumno por ID")
     public ResponseEntity<StudentResponse> findById(@PathVariable Long id) {
         return ResponseEntity.ok(studentService.findById(id));
+    }
+
+    @GetMapping("/{id}/memberships")
+    @Operation(summary = "Consultar historial de membresías de un alumno")
+    public ResponseEntity<List<MembershipResponse>> findMemberships(@PathVariable Long id) {
+        return ResponseEntity.ok(membershipService.findByStudentId(id));
     }
 
     @PostMapping
