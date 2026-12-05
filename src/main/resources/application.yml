@@ -48,3 +48,8 @@ app:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
   attendance:
     allow-multiple-per-day: false
+  bootstrap:
+    owner:
+      username: ${BOOTSTRAP_OWNER_USERNAME:}
+      password: ${BOOTSTRAP_OWNER_PASSWORD:}
+      full-name: ${BOOTSTRAP_OWNER_FULL_NAME:Administrador Sportmedics}

@@ -7,5 +7,5 @@ spring:
 
 logging:
   level:
-    cl.duoc.sportmedics: DEBUG
+    cl.sportmedics: DEBUG
     org.flywaydb: INFO

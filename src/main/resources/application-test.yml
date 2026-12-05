@@ -13,4 +13,4 @@ spring:
 
 logging:
   level:
-    cl.duoc.sportmedics: INFO
+    cl.sportmedics: INFO

@@ -11,7 +11,7 @@
         <relativePath/>
     </parent>
 
-    <groupId>cl.duoc.sportmedics</groupId>
+    <groupId>cl.sportmedics</groupId>
     <artifactId>sportmedics-backend</artifactId>
     <version>0.0.1-SNAPSHOT</version>
     <name>sportmedics-backend</name>
