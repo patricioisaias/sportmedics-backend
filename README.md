@@ -11,9 +11,9 @@ Backend administrativo para **Sportmedics**, un gimnasio local de barrio.
 - **Java 21** y **Spring Boot 4.1** (monolito modular)
 - **Spring Web**, **Spring Data JPA**, **Spring Validation**
 - **Spring Security** (sesiones HTTP con cookie `HttpOnly` + protección CSRF + control de acceso por roles `OWNER` / `TRAINER`)
-- **MySQL 8.4** + **Flyway** (migraciones SQL versionadas)
-- **Springdoc OpenAPI / Swagger UI**
-- **JUnit 5** + **Mockito**
+- **MySQL 8.4** + **Flyway** (migraciones SQL versionadas `V1`, `V2`)
+- **Springdoc OpenAPI / Swagger UI** (con soporte CSRF integrado)
+- **JUnit 5** + **Mockito** (55 pruebas unitarias y de integración)
 
 ---
 
@@ -21,18 +21,30 @@ Backend administrativo para **Sportmedics**, un gimnasio local de barrio.
 
 ```text
 src/main/java/cl/sportmedics/
-├── config/       # Seguridad, CORS y OpenAPI
+├── config/       # Seguridad, CORS, OpenAPI, WebConfig (Clock/paginación) y DemoDataSeeder
 ├── common/       # Enums y manejo global de errores (ApiError)
 ├── security/     # Autenticación (/api/v1/auth/**) y usuario actual
 ├── user/         # Administración de usuarios (/api/v1/users/**) y bootstrap del OWNER
-├── student/      # Alumnos
-├── membership/   # Planes de membresía y contrataciones históricas
-├── daily_pass/   # Catálogo de pases diarios
-├── payment/      # Pagos (mensualidades y pases diarios) y anulaciones trazables
-├── attendance/   # Registro opcional de asistencias
-├── expense/      # Gastos administrativos
+├── student/      # Alumnos (/api/v1/students/**)
+├── membership/   # Planes de membresía (/api/v1/membership-plans/**) y membresías (/api/v1/memberships/**)
+├── daily_pass/   # Catálogo de pases diarios (/api/v1/daily-pass-plans/**)
+├── payment/      # Pagos de mensualidades, pases diarios y anulaciones trazables (/api/v1/payments/**)
+├── attendance/   # Registro opcional de asistencias (/api/v1/attendances/**)
+├── expense/      # Gastos administrativos (/api/v1/expenses/**)
+├── dashboard/    # Vista operativa y dashboard financiero (/api/v1/dashboard/**)
 └── audit/        # Auditoría centralizada (audit_logs)
 ```
+
+---
+
+## Reglas de negocio principales
+
+- **Membresías:** duración fija copiada del plan al contratar (snapshot de nombre, duración y precio); fecha de vencimiento inclusiva (`endDate = startDate + durationDays - 1`); renovación manual (anticipada continua desde `endDate + 1`, o desde hoy si ya venció); cambios de precio del catálogo no alteran contratos históricos.
+- **Becados y descuentos:** al contratar o renovar una membresía se puede indicar `agreedPrice >= 0` (`0` para alumnos becados/cortesía, o un monto acordado con descuento). Los becados nacen con saldo `$0` y no distorsionan ingresos ni deudores.
+- **Pagos y saldos:** los montos usan `BigDecimal` (`DECIMAL(12,2)`). Se permiten pagos parciales sobre membresías y se bloquean sobrepagos (`monto > saldo`). El saldo se calcula dinámicamente (`precio acordado - suma de pagos VALID`). No existe borrado físico: la anulación (`VOIDED`) es exclusiva de `OWNER` y guarda fecha, responsable y motivo.
+- **Pases diarios:** independientes de las membresías, admiten ventas sin ficha de alumno (`studentId = null`), fecha de validez futura (`validOn`) y monto efectivamente cobrado. Nunca generan asistencias automáticamente.
+- **Asistencias opcionales:** registro manual complementario, sin vínculo obligatorio con membresías ni pagos, marcado explícitamente como parcial en el dashboard.
+- **Dashboard financiero:** los ingresos cuentan exclusivamente pagos `VALID`; los saldos pendientes no se suman a los ingresos; el resultado administrativo (`ingresos - gastos`) se identifica explícitamente como indicador administrativo simple y no utilidad contable/tributaria.
 
 ---
 
@@ -43,126 +55,104 @@ src/main/java/cl/sportmedics/
 
 ---
 
+## Variables de entorno
+
+Revisa [.env.example](.env.example). Principales variables configurables:
+
+| Variable | Descripción | Valor por defecto (`dev`) |
+|---|---|---|
+| `SPRING_PROFILES_ACTIVE` | Perfiles activos (`dev`, `dev,demo`, `test`) | `dev` |
+| `SERVER_PORT` | Puerto HTTP del backend | `8080` |
+| `DB_HOST` / `DB_PORT` / `DB_NAME` | Conexión a MySQL | `localhost` / `3306` / `sportmedics` |
+| `DB_USERNAME` / `DB_PASSWORD` | Credenciales MySQL | `sportmedics_user` / `sportmedics_dev_pass` |
+| `CORS_ALLOWED_ORIGINS` | Orígenes permitidos para frontend React | `http://localhost:5173` |
+| `SESSION_COOKIE_SECURE` | Cookie `Secure` (`true` en producción HTTPS) | `false` |
+| `BOOTSTRAP_OWNER_USERNAME` / `BOOTSTRAP_OWNER_PASSWORD` | Crea el primer `OWNER` si no existe ninguno | *(vacío)* |
+| `DEMO_DEFAULT_PASSWORD` | Contraseña de usuarios demo (solo perfil `demo`) | `Demo1234!` |
+
+---
+
 ## Cómo arrancar el sistema
 
 ### 1. Levantar MySQL con Docker
 
 ```powershell
 docker compose up -d
-```
-
-Para verificar que el contenedor esté saludable:
-
-```powershell
 docker compose ps
 ```
 
-### 2. Configurar variables de entorno (primer arranque)
+### 2. Iniciar el backend
 
-Revisa [.env.example](.env.example) para ver todas las variables disponibles. Para crear automáticamente el usuario `OWNER` inicial (solo si aún no existe ninguno en la base de datos), define las variables de bootstrap en tu terminal antes de iniciar el backend:
-
-**Windows (PowerShell):**
-
-```powershell
-$env:BOOTSTRAP_OWNER_USERNAME="admin"
-$env:BOOTSTRAP_OWNER_PASSWORD="TuPasswordSegura123!"
-$env:BOOTSTRAP_OWNER_FULL_NAME="Dueño Sportmedics"
-```
-
-**Linux / macOS (Bash):**
-
-```bash
-export BOOTSTRAP_OWNER_USERNAME="admin"
-export BOOTSTRAP_OWNER_PASSWORD="TuPasswordSegura123!"
-export BOOTSTRAP_OWNER_FULL_NAME="Dueño Sportmedics"
-```
-
-> Si ya existe un usuario `OWNER` en MySQL, el bootstrap se omite automáticamente. Nunca commitees contraseñas reales en Git.
-
-### 3. Iniciar el backend
-
-**Windows (PowerShell):**
+**Modo normal (desarrollo):**
 
 ```powershell
 .\mvnw.cmd spring-boot:run
 ```
 
-**Linux / macOS:**
+*(Opcional para crear el primer `OWNER` en una BD vacía sin datos demo:)*
 
-```bash
-./mvnw spring-boot:run
+```powershell
+$env:BOOTSTRAP_OWNER_USERNAME="admin"
+$env:BOOTSTRAP_OWNER_PASSWORD="TuPasswordSegura123!"
+$env:BOOTSTRAP_OWNER_FULL_NAME="Dueño Sportmedics"
+.\mvnw.cmd spring-boot:run
 ```
 
-Al arrancar:
-- Flyway ejecuta automáticamente las migraciones en `src/main/resources/db/migration/`.
-- El servidor queda disponible en `http://localhost:8080`.
-
-### 4. Documentación interactiva (Swagger UI)
-
-- **Swagger UI:** http://localhost:8080/swagger-ui.html
-- **Especificación OpenAPI 3 (JSON):** http://localhost:8080/v3/api-docs
-
-#### Cómo probar endpoints protegidos desde Swagger UI
-Swagger UI tiene habilitado el manejo automático de CSRF (`XSRF-TOKEN` / `X-XSRF-TOKEN`):
-1. Ejecuta **`GET /api/v1/auth/csrf`** una vez (emite la cookie `XSRF-TOKEN`).
-2. Ejecuta **`POST /api/v1/auth/login`** con tu usuario y contraseña (Swagger enviará automáticamente el header CSRF y guardará la cookie de sesión `SPORTMEDICS_SESSION`).
-3. Ya puedes ejecutar cualquier endpoint (`GET`, `POST`, `PUT`, `PATCH`) según el rol del usuario autenticado.
-
----
-
-## Cargar datos de demostración (perfil `demo`)
-
-Para poblar la base local con datos ficticios realistas (3 usuarios, 14 alumnos, planes de membresía y pases diarios, membresías vigentes/por vencer/vencidas/becado/con descuento, pagos completos/parciales/anulados, pases diarios anónimos, gastos y asistencias opcionales):
-
-**Windows (PowerShell):**
+**Modo con datos de demostración ficticios (perfil `dev,demo`):**
 
 ```powershell
 $env:SPRING_PROFILES_ACTIVE="dev,demo"
 .\mvnw.cmd spring-boot:run
 ```
 
-**Linux / macOS (Bash):**
+Carga de forma idempotente 3 usuarios ficticios, 14 alumnos, 3 planes de membresía, 2 pases diarios, 11 membresías (vigentes, por vencer, vencidas, becado y descuento), 14 pagos (completos, parciales, anulado y pases anónimos), 5 gastos y 6 asistencias:
+- **`dueno.demo`** / `Demo1234!` (`OWNER`)
+- **`profe.camila`** y **`profe.diego`** / `Demo1234!` (`TRAINER`)
 
-```bash
-SPRING_PROFILES_ACTIVE=dev,demo ./mvnw spring-boot:run
-```
+> Nunca activar el perfil `demo` en producción ni commitear contraseñas reales en Git.
 
-**Usuarios demo creados (contraseña por defecto `Demo1234!`, configurable con `DEMO_DEFAULT_PASSWORD`):**
-- **`dueno.demo`** — rol `OWNER` (acceso completo, incluyendo dashboard financiero, gastos, planes, usuarios y anulación de pagos).
-- **`profe.camila`** y **`profe.diego`** — rol `TRAINER` (vista operativa, alumnos, membresías, registro de pagos, venta de pases diarios y asistencias).
+### 3. Probar en Swagger UI
 
-> El seeder solo corre con el perfil `demo` activo y es **idempotente**: si ya existen alumnos o planes en la base de datos, omite la carga automáticamente. Nunca activar `demo` en producción.
+- **Swagger UI:** http://localhost:8080/swagger-ui.html
+- **Contrato OpenAPI 3 (JSON):** http://localhost:8080/v3/api-docs
+
+Pasos en Swagger UI (con soporte CSRF automático habilitado):
+1. Ejecuta **`GET /api/v1/auth/csrf`** una vez.
+2. Ejecuta **`POST /api/v1/auth/login`** con tu usuario y contraseña.
+3. Ejecuta cualquier endpoint según el rol autenticado.
+
+---
+
+## Resumen de endpoints API REST (`/api/v1`)
+
+| Módulo | Endpoints principales | Roles |
+|---|---|---|
+| **Autenticación** | `GET /auth/csrf`, `POST /auth/login` (públicos) · `GET /auth/me`, `POST /auth/logout` | Público / Autenticado |
+| **Usuarios** | `GET /users`, `GET /users/{id}`, `POST /users`, `PUT /users/{id}`, `PATCH /users/{id}/status`, `PATCH /users/{id}/password` | Solo `OWNER` |
+| **Alumnos** | `GET /students` (`?query=&status=`), `GET /students/{id}`, `POST /students`, `PUT /students/{id}`, `PATCH /students/{id}/status`, `GET /students/{id}/memberships`, `GET /students/{id}/payments`, `GET /students/{id}/attendances` | `OWNER`, `TRAINER` |
+| **Planes de membresía** | `GET /membership-plans` (`?activeOnly=`), `GET /membership-plans/{id}` · `POST`, `PUT /{id}`, `PATCH /{id}/status` | Lectura: ambos · Escritura: solo `OWNER` |
+| **Planes de pases diarios** | `GET /daily-pass-plans` (`?activeOnly=`), `GET /daily-pass-plans/{id}` · `POST`, `PUT /{id}`, `PATCH /{id}/status` | Lectura: ambos · Escritura: solo `OWNER` |
+| **Membresías** | `GET /memberships` (`?studentId=&status=`), `GET /memberships/expiring?days=7`, `GET /memberships/{id}`, `GET /memberships/{id}/payments`, `POST /memberships`, `POST /memberships/{id}/renew`, `POST /memberships/{id}/cancel` | `OWNER`, `TRAINER` |
+| **Pagos y pases diarios** | `GET /payments` (filtros), `GET /payments/{id}`, `POST /payments` · `POST /payments/{id}/void` | Registro/consulta: ambos · Anulación: solo `OWNER` |
+| **Asistencias** | `GET /attendances` (`?studentId=&fromDate=&toDate=`), `POST /attendances` | `OWNER`, `TRAINER` |
+| **Gastos** | `GET /expenses` (`?category=&fromDate=&toDate=`), `GET /expenses/{id}`, `POST /expenses` | Solo `OWNER` |
+| **Dashboard** | `GET /dashboard/operational` · `GET /dashboard/summary`, `GET /dashboard/revenue`, `GET /dashboard/revenue-by-type` | Operativo: ambos · Financiero: solo `OWNER` |
 
 ---
 
 ## Ejecutar pruebas
 
-Con MySQL levantado (`docker compose up -d`), ejecuta toda la suite de pruebas unitarias y de integración:
+Con MySQL levantado (`docker compose up -d`), ejecuta la suite completa (55 pruebas):
 
 ```powershell
 .\mvnw.cmd test
 ```
 
-Para ejecutar solo pruebas unitarias (sin requerir MySQL):
+Para ejecutar solo las pruebas unitarias (sin requerir MySQL):
 
 ```powershell
-.\mvnw.cmd test "-Dtest=UserServiceTest,OwnerBootstrapRunnerTest"
+.\mvnw.cmd test "-Dtest=UserServiceTest,OwnerBootstrapRunnerTest,MembershipServiceTest,PaymentServiceTest,DemoDataSeederTest"
 ```
-
----
-
-## Autenticación y roles
-
-El backend utiliza sesiones HTTP con cookie `SPORTMEDICS_SESSION` (`HttpOnly`, `SameSite=Lax`) y protección CSRF con cookie `XSRF-TOKEN` + header `X-XSRF-TOKEN`:
-
-1. `GET /api/v1/auth/csrf` — emite la cookie `XSRF-TOKEN` y devuelve el token CSRF.
-2. `POST /api/v1/auth/login` — inicia sesión (requiere header `X-XSRF-TOKEN`) y emite la cookie `SPORTMEDICS_SESSION`.
-3. `GET /api/v1/auth/me` — devuelve los datos del usuario autenticado.
-4. `POST /api/v1/auth/logout` — invalida la sesión en servidor y limpia la cookie.
-
-**Roles disponibles:**
-- **`OWNER`**: acceso completo (incluye administración de usuarios, catálogo de planes/precios, anulación de pagos, gastos e informes financieros).
-- **`TRAINER`**: operación diaria (alumnos, consulta/contratación de membresías, registro de pagos, venta de pases diarios y asistencias opcionales).
 
 ---
 
