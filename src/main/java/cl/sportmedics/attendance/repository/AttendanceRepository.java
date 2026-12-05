@@ -24,4 +24,9 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long>, J
             LocalDateTime startOfDay,
             LocalDateTime nextDayStart
     );
+
+    long countByAttendedAtGreaterThanEqualAndAttendedAtLessThan(
+            LocalDateTime from,
+            LocalDateTime toExclusive
+    );
 }

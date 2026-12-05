@@ -61,4 +61,47 @@ public interface MembershipRepository extends JpaRepository<Membership, Long>, J
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate
     );
+
+    @Query("""
+            SELECT COUNT(m)
+            FROM Membership m
+            WHERE m.status = cl.sportmedics.common.enums.MembershipStatus.ACTIVE
+              AND m.endDate >= :today
+            """)
+    long countEffectiveActive(@Param("today") LocalDate today);
+
+    @Query("""
+            SELECT COUNT(m)
+            FROM Membership m
+            WHERE m.status = cl.sportmedics.common.enums.MembershipStatus.EXPIRED
+               OR (m.status = cl.sportmedics.common.enums.MembershipStatus.ACTIVE AND m.endDate < :today)
+            """)
+    long countEffectiveExpired(@Param("today") LocalDate today);
+
+    @Query("""
+            SELECT COUNT(m)
+            FROM Membership m
+            WHERE m.status = cl.sportmedics.common.enums.MembershipStatus.ACTIVE
+              AND m.endDate BETWEEN :from AND :to
+            """)
+    long countExpiringBetween(@Param("from") LocalDate from, @Param("to") LocalDate to);
+
+    @Query(value = """
+            SELECT
+                COALESCE(SUM(CASE WHEN (m.price - COALESCE(p.paid_total, 0)) > 0
+                                  THEN (m.price - COALESCE(p.paid_total, 0))
+                                  ELSE 0 END), 0) AS pending_balance,
+                COALESCE(SUM(CASE WHEN (m.price - COALESCE(p.paid_total, 0)) > 0
+                                  THEN 1
+                                  ELSE 0 END), 0) AS pending_count
+            FROM memberships m
+            LEFT JOIN (
+                SELECT membership_id, SUM(amount) AS paid_total
+                FROM payments
+                WHERE status = 'VALID' AND membership_id IS NOT NULL
+                GROUP BY membership_id
+            ) p ON p.membership_id = m.id
+            WHERE m.status <> 'CANCELLED'
+            """, nativeQuery = true)
+    List<Object[]> summarizePendingBalances();
 }

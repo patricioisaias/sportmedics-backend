@@ -12,6 +12,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -52,5 +53,45 @@ public interface PaymentRepository extends JpaRepository<Payment, Long>, JpaSpec
     List<Object[]> sumAmountByMembershipIdsAndStatus(
             @Param("membershipIds") Collection<Long> membershipIds,
             @Param("status") PaymentStatus status
+    );
+
+    @Query("""
+            SELECT p.type, COALESCE(SUM(p.amount), 0), COUNT(p)
+            FROM Payment p
+            WHERE p.status = cl.sportmedics.common.enums.PaymentStatus.VALID
+              AND p.paidAt >= :from
+              AND p.paidAt < :toExclusive
+            GROUP BY p.type
+            """)
+    List<Object[]> summarizeValidByTypeBetween(
+            @Param("from") LocalDateTime from,
+            @Param("toExclusive") LocalDateTime toExclusive
+    );
+
+    @Query("""
+            SELECT p.method, COALESCE(SUM(p.amount), 0), COUNT(p)
+            FROM Payment p
+            WHERE p.status = cl.sportmedics.common.enums.PaymentStatus.VALID
+              AND p.paidAt >= :from
+              AND p.paidAt < :toExclusive
+            GROUP BY p.method
+            """)
+    List<Object[]> summarizeValidByMethodBetween(
+            @Param("from") LocalDateTime from,
+            @Param("toExclusive") LocalDateTime toExclusive
+    );
+
+    @Query(value = """
+            SELECT DATE(p.paid_at) AS pay_date, p.type, COALESCE(SUM(p.amount), 0) AS total_amount
+            FROM payments p
+            WHERE p.status = 'VALID'
+              AND p.paid_at >= :from
+              AND p.paid_at < :toExclusive
+            GROUP BY DATE(p.paid_at), p.type
+            ORDER BY pay_date ASC
+            """, nativeQuery = true)
+    List<Object[]> summarizeValidDailyByTypeBetween(
+            @Param("from") LocalDateTime from,
+            @Param("toExclusive") LocalDateTime toExclusive
     );
 }
