@@ -27,6 +27,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.HashMap;
@@ -158,8 +159,9 @@ public class MembershipService {
 
         ensureNoOverlap(student.getId(), startDate, endDate);
 
+        BigDecimal agreedPrice = resolveAgreedPrice(request.agreedPrice(), plan.getPrice());
         User actor = currentUserProvider.getCurrentUser();
-        Membership saved = buildAndSaveMembership(student, plan, startDate, endDate, actor);
+        Membership saved = buildAndSaveMembership(student, plan, startDate, endDate, agreedPrice, actor);
 
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("studentId", student.getId());
@@ -168,7 +170,9 @@ public class MembershipService {
         details.put("startDate", saved.getStartDate().toString());
         details.put("endDate", saved.getEndDate().toString());
         details.put("durationDays", saved.getDurationDays());
+        details.put("catalogPrice", plan.getPrice().toPlainString());
         details.put("price", saved.getPrice().toPlainString());
+        details.put("scholarship", saved.getPrice().compareTo(BigDecimal.ZERO) == 0);
         auditService.record(actor, AuditAction.MEMBERSHIP_CREATED, ENTITY_NAME, saved.getId(), details);
 
         return MembershipResponse.from(saved, resolveEffectiveStatus(saved, today), BigDecimal.ZERO);
@@ -203,8 +207,10 @@ public class MembershipService {
 
         ensureNoOverlap(student.getId(), startDate, endDate);
 
+        BigDecimal requestedPrice = request != null ? request.agreedPrice() : null;
+        BigDecimal agreedPrice = resolveAgreedPrice(requestedPrice, plan.getPrice());
         User actor = currentUserProvider.getCurrentUser();
-        Membership saved = buildAndSaveMembership(student, plan, startDate, endDate, actor);
+        Membership saved = buildAndSaveMembership(student, plan, startDate, endDate, agreedPrice, actor);
 
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("previousMembershipId", previous.getId());
@@ -214,7 +220,9 @@ public class MembershipService {
         details.put("startDate", saved.getStartDate().toString());
         details.put("endDate", saved.getEndDate().toString());
         details.put("durationDays", saved.getDurationDays());
+        details.put("catalogPrice", plan.getPrice().toPlainString());
         details.put("price", saved.getPrice().toPlainString());
+        details.put("scholarship", saved.getPrice().compareTo(BigDecimal.ZERO) == 0);
         auditService.record(actor, AuditAction.MEMBERSHIP_RENEWED, ENTITY_NAME, saved.getId(), details);
 
         return MembershipResponse.from(saved, resolveEffectiveStatus(saved, today), BigDecimal.ZERO);
@@ -252,6 +260,7 @@ public class MembershipService {
             MembershipPlan plan,
             LocalDate startDate,
             LocalDate endDate,
+            BigDecimal agreedPrice,
             User actor
     ) {
         Membership membership = new Membership();
@@ -261,10 +270,20 @@ public class MembershipService {
         membership.setStartDate(startDate);
         membership.setEndDate(endDate);
         membership.setDurationDays(plan.getDurationDays());
-        membership.setPrice(plan.getPrice());
+        membership.setPrice(agreedPrice);
         membership.setStatus(MembershipStatus.ACTIVE);
         membership.setCreatedBy(actor);
         return membershipRepository.save(membership);
+    }
+
+    private BigDecimal resolveAgreedPrice(BigDecimal requestedPrice, BigDecimal catalogPrice) {
+        if (requestedPrice == null) {
+            return catalogPrice.setScale(2, RoundingMode.HALF_UP);
+        }
+        if (requestedPrice.compareTo(BigDecimal.ZERO) < 0) {
+            throw new BusinessRuleException("El precio acordado no puede ser negativo");
+        }
+        return requestedPrice.setScale(2, RoundingMode.HALF_UP);
     }
 
     private Membership getDetailedMembershipOrThrow(Long id) {

@@ -267,6 +267,37 @@ class MembershipServiceTest {
                 .hasMessageContaining("cancelada");
     }
 
+    @Test
+    void createSupportsScholarshipZeroAgreedPriceAndCustomDiscount() {
+        Student student = activeStudent(1L);
+        MembershipPlan plan = plan(2L, "Mensualidad general", 30, new BigDecimal("25000.00"), true);
+        User actor = actor(10L);
+
+        when(studentRepository.findById(1L)).thenReturn(Optional.of(student));
+        when(membershipPlanRepository.findById(2L)).thenReturn(Optional.of(plan));
+        when(membershipRepository.existsOverlappingActiveMembership(any(), any(), any())).thenReturn(false);
+        when(currentUserProvider.getCurrentUser()).thenReturn(actor);
+        when(membershipRepository.save(any(Membership.class))).thenAnswer(inv -> {
+            Membership m = inv.getArgument(0);
+            m.setId(200L);
+            return m;
+        });
+
+        // Becado (agreedPrice = 0) -> nace con saldo $0
+        MembershipResponse scholarship = membershipService.create(
+                new CreateMembershipRequest(1L, 2L, LocalDate.of(2026, 12, 1), BigDecimal.ZERO)
+        );
+        assertThat(scholarship.price()).isEqualByComparingTo("0.00");
+        assertThat(scholarship.balance()).isEqualByComparingTo("0.00");
+
+        // Descuento (agreedPrice = 18000) -> saldo inicial $18.000
+        MembershipResponse discounted = membershipService.create(
+                new CreateMembershipRequest(1L, 2L, LocalDate.of(2026, 12, 1), new BigDecimal("18000"))
+        );
+        assertThat(discounted.price()).isEqualByComparingTo("18000.00");
+        assertThat(discounted.balance()).isEqualByComparingTo("18000.00");
+    }
+
     private Student activeStudent(Long id) {
         Student s = new Student();
         s.setId(id);

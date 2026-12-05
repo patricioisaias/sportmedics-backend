@@ -5,6 +5,8 @@ import cl.sportmedics.membership.dto.CreateMembershipRequest;
 import cl.sportmedics.membership.dto.MembershipResponse;
 import cl.sportmedics.membership.dto.RenewMembershipRequest;
 import cl.sportmedics.membership.service.MembershipService;
+import cl.sportmedics.payment.dto.PaymentResponse;
+import cl.sportmedics.payment.service.PaymentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -33,9 +35,11 @@ import java.util.List;
 public class MembershipController {
 
     private final MembershipService membershipService;
+    private final PaymentService paymentService;
 
-    public MembershipController(MembershipService membershipService) {
+    public MembershipController(MembershipService membershipService, PaymentService paymentService) {
         this.membershipService = membershipService;
+        this.paymentService = paymentService;
     }
 
     @GetMapping
@@ -62,6 +66,12 @@ public class MembershipController {
         return ResponseEntity.ok(membershipService.findById(id));
     }
 
+    @GetMapping("/{id}/payments")
+    @Operation(summary = "Consultar pagos asociados a una membresía")
+    public ResponseEntity<List<PaymentResponse>> findPayments(@PathVariable Long id) {
+        return ResponseEntity.ok(paymentService.findByMembershipId(id));
+    }
+
     @PostMapping
     @Operation(summary = "Contratar una nueva membresía")
     public ResponseEntity<MembershipResponse> create(@Valid @RequestBody CreateMembershipRequest request) {
@@ -77,7 +87,7 @@ public class MembershipController {
     @Operation(summary = "Renovar manualmente una membresía (continua si está vigente o desde hoy si venció)")
     public ResponseEntity<MembershipResponse> renew(
             @PathVariable Long id,
-            @RequestBody(required = false) RenewMembershipRequest request
+            @Valid @RequestBody(required = false) RenewMembershipRequest request
     ) {
         MembershipResponse renewed = membershipService.renew(id, request);
         URI location = ServletUriComponentsBuilder.fromCurrentContextPath()

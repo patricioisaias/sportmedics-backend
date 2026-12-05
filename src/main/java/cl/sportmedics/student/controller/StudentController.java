@@ -3,6 +3,8 @@ package cl.sportmedics.student.controller;
 import cl.sportmedics.common.enums.StudentStatus;
 import cl.sportmedics.membership.dto.MembershipResponse;
 import cl.sportmedics.membership.service.MembershipService;
+import cl.sportmedics.payment.dto.PaymentResponse;
+import cl.sportmedics.payment.service.PaymentService;
 import cl.sportmedics.student.dto.ChangeStudentStatusRequest;
 import cl.sportmedics.student.dto.CreateStudentRequest;
 import cl.sportmedics.student.dto.StudentResponse;
@@ -39,10 +41,16 @@ public class StudentController {
 
     private final StudentService studentService;
     private final MembershipService membershipService;
+    private final PaymentService paymentService;
 
-    public StudentController(StudentService studentService, MembershipService membershipService) {
+    public StudentController(
+            StudentService studentService,
+            MembershipService membershipService,
+            PaymentService paymentService
+    ) {
         this.studentService = studentService;
         this.membershipService = membershipService;
+        this.paymentService = paymentService;
     }
 
     @GetMapping
@@ -65,6 +73,15 @@ public class StudentController {
     @Operation(summary = "Consultar historial de membresías de un alumno")
     public ResponseEntity<List<MembershipResponse>> findMemberships(@PathVariable Long id) {
         return ResponseEntity.ok(membershipService.findByStudentId(id));
+    }
+
+    @GetMapping("/{id}/payments")
+    @Operation(summary = "Consultar historial paginado de pagos de un alumno")
+    public ResponseEntity<Page<PaymentResponse>> findPayments(
+            @PathVariable Long id,
+            @PageableDefault(size = 20, sort = "paidAt", direction = Sort.Direction.DESC) Pageable pageable
+    ) {
+        return ResponseEntity.ok(paymentService.findByStudentId(id, pageable));
     }
 
     @PostMapping
