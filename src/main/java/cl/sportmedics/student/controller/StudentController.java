@@ -1,5 +1,7 @@
 package cl.sportmedics.student.controller;
 
+import cl.sportmedics.attendance.dto.AttendanceResponse;
+import cl.sportmedics.attendance.service.AttendanceService;
 import cl.sportmedics.common.enums.StudentStatus;
 import cl.sportmedics.membership.dto.MembershipResponse;
 import cl.sportmedics.membership.service.MembershipService;
@@ -42,15 +44,18 @@ public class StudentController {
     private final StudentService studentService;
     private final MembershipService membershipService;
     private final PaymentService paymentService;
+    private final AttendanceService attendanceService;
 
     public StudentController(
             StudentService studentService,
             MembershipService membershipService,
-            PaymentService paymentService
+            PaymentService paymentService,
+            AttendanceService attendanceService
     ) {
         this.studentService = studentService;
         this.membershipService = membershipService;
         this.paymentService = paymentService;
+        this.attendanceService = attendanceService;
     }
 
     @GetMapping
@@ -82,6 +87,15 @@ public class StudentController {
             @PageableDefault(size = 20, sort = "paidAt", direction = Sort.Direction.DESC) Pageable pageable
     ) {
         return ResponseEntity.ok(paymentService.findByStudentId(id, pageable));
+    }
+
+    @GetMapping("/{id}/attendances")
+    @Operation(summary = "Consultar asistencias opcionales registradas para un alumno")
+    public ResponseEntity<Page<AttendanceResponse>> findAttendances(
+            @PathVariable Long id,
+            @PageableDefault(size = 20, sort = "attendedAt", direction = Sort.Direction.DESC) Pageable pageable
+    ) {
+        return ResponseEntity.ok(attendanceService.findByStudentId(id, pageable));
     }
 
     @PostMapping
