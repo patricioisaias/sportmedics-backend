@@ -4,6 +4,7 @@ import cl.sportmedics.common.enums.ExpenseCategory;
 import cl.sportmedics.expense.entity.Expense;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -21,6 +22,10 @@ public interface ExpenseRepository extends JpaRepository<Expense, Long>, JpaSpec
     @Override
     @EntityGraph(attributePaths = {"registeredBy"})
     Page<Expense> findAll(Specification<Expense> spec, Pageable pageable);
+
+    @Override
+    @EntityGraph(attributePaths = {"registeredBy"})
+    List<Expense> findAll(Specification<Expense> spec, Sort sort);
 
     @EntityGraph(attributePaths = {"registeredBy"})
     Optional<Expense> findDetailedById(Long id);

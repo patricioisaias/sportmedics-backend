@@ -5,6 +5,7 @@ import cl.sportmedics.common.enums.AuditAction;
 import cl.sportmedics.common.enums.ExpenseCategory;
 import cl.sportmedics.common.exception.BusinessRuleException;
 import cl.sportmedics.common.exception.ResourceNotFoundException;
+import cl.sportmedics.common.util.CsvUtils;
 import cl.sportmedics.expense.dto.ExpenseResponse;
 import cl.sportmedics.expense.dto.RegisterExpenseRequest;
 import cl.sportmedics.expense.entity.Expense;
@@ -14,12 +15,14 @@ import cl.sportmedics.security.service.CurrentUserProvider;
 import cl.sportmedics.user.entity.User;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 
 @Service
@@ -58,6 +61,30 @@ public class ExpenseService {
                 ExpenseSpecifications.withFilters(category, fromDate, toDate),
                 pageable
         ).map(ExpenseResponse::from);
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] exportCsv(ExpenseCategory category, LocalDate fromDate, LocalDate toDate) {
+        if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
+            throw new BusinessRuleException("La fecha inicial no puede ser posterior a la fecha final");
+        }
+        List<Expense> expenses = expenseRepository.findAll(
+                ExpenseSpecifications.withFilters(category, fromDate, toDate),
+                Sort.by(Sort.Direction.DESC, "expenseDate")
+        );
+        List<String> headers = List.of("ID", "Fecha", "Categoría", "Descripción", "Monto", "Registrado Por");
+        List<List<String>> rows = expenses.stream()
+                .map(ExpenseResponse::from)
+                .map(e -> List.of(
+                        String.valueOf(e.id()),
+                        e.expenseDate().toString(),
+                        e.category().name(),
+                        e.description(),
+                        e.amount().toPlainString(),
+                        e.registeredByName()
+                ))
+                .toList();
+        return CsvUtils.buildCsvBytes(headers, rows);
     }
 
     @Transactional(readOnly = true)

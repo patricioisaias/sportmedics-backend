@@ -14,6 +14,9 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -55,6 +58,25 @@ public class PaymentController {
         return ResponseEntity.ok(
                 paymentService.findAll(type, status, method, studentId, membershipId, fromDate, toDate, pageable)
         );
+    }
+
+    @GetMapping(value = "/export", produces = "text/csv; charset=UTF-8")
+    @PreAuthorize("hasRole('OWNER')")
+    @Operation(summary = "Exportar pagos filtrados en CSV compatible con Excel (solo OWNER)")
+    public ResponseEntity<byte[]> exportCsv(
+            @RequestParam(required = false) PaymentType type,
+            @RequestParam(required = false) PaymentStatus status,
+            @RequestParam(required = false) PaymentMethod method,
+            @RequestParam(required = false) Long studentId,
+            @RequestParam(required = false) Long membershipId,
+            @RequestParam(required = false) LocalDate fromDate,
+            @RequestParam(required = false) LocalDate toDate
+    ) {
+        byte[] csvBytes = paymentService.exportCsv(type, status, method, studentId, membershipId, fromDate, toDate);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.parseMediaType("text/csv; charset=UTF-8"));
+        headers.setContentDisposition(ContentDisposition.attachment().filename("pagos-sportmedics.csv").build());
+        return ResponseEntity.ok().headers(headers).body(csvBytes);
     }
 
     @GetMapping("/{id}")

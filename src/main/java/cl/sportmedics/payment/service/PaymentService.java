@@ -8,6 +8,7 @@ import cl.sportmedics.common.enums.PaymentStatus;
 import cl.sportmedics.common.enums.PaymentType;
 import cl.sportmedics.common.exception.BusinessRuleException;
 import cl.sportmedics.common.exception.ResourceNotFoundException;
+import cl.sportmedics.common.util.CsvUtils;
 import cl.sportmedics.daily_pass.entity.DailyPassPlan;
 import cl.sportmedics.daily_pass.repository.DailyPassPlanRepository;
 import cl.sportmedics.membership.entity.Membership;
@@ -24,6 +25,7 @@ import cl.sportmedics.student.repository.StudentRepository;
 import cl.sportmedics.user.entity.User;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -85,6 +87,59 @@ public class PaymentService {
                 PaymentSpecifications.withFilters(type, status, method, studentId, membershipId, fromDate, toDate),
                 pageable
         ).map(PaymentResponse::from);
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] exportCsv(
+            PaymentType type,
+            PaymentStatus status,
+            PaymentMethod method,
+            Long studentId,
+            Long membershipId,
+            LocalDate fromDate,
+            LocalDate toDate
+    ) {
+        if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
+            throw new BusinessRuleException("La fecha inicial no puede ser posterior a la fecha final");
+        }
+        List<Payment> payments = paymentRepository.findAll(
+                PaymentSpecifications.withFilters(type, status, method, studentId, membershipId, fromDate, toDate),
+                Sort.by(Sort.Direction.DESC, "paidAt")
+        );
+        List<String> headers = List.of(
+                "ID",
+                "Fecha Pago",
+                "Tipo",
+                "Estado",
+                "Alumno",
+                "Plan / Producto",
+                "Método",
+                "Monto",
+                "Válido Para",
+                "Registrado Por",
+                "Descripción",
+                "Motivo Anulación"
+        );
+        List<List<String>> rows = payments.stream()
+                .map(PaymentResponse::from)
+                .map(p -> List.of(
+                        String.valueOf(p.id()),
+                        p.paidAt() != null ? p.paidAt().toString() : "",
+                        p.type().name(),
+                        p.status().name(),
+                        p.studentFullName() != null ? p.studentFullName() : "Anónimo",
+                        p.membershipPlanName() != null
+                                ? p.membershipPlanName()
+                                : (p.dailyPassPlanName() != null ? p.dailyPassPlanName() : ""),
+                        p.method().name(),
+                        p.amount().toPlainString(),
+                        p.validOn() != null ? p.validOn().toString() : "",
+                        p.registeredByName(),
+                        p.description() != null ? p.description() : "",
+                        p.voidReason() != null ? p.voidReason() : ""
+                ))
+                .toList();
+        return CsvUtils.buildCsvBytes(headers, rows);
     }
 
     @Transactional(readOnly = true)

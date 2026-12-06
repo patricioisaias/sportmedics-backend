@@ -2,8 +2,15 @@ package cl.sportmedics.student.service;
 
 import cl.sportmedics.audit.service.AuditService;
 import cl.sportmedics.common.enums.AuditAction;
+import cl.sportmedics.common.enums.MembershipStatus;
+import cl.sportmedics.common.enums.PaymentStatus;
+import cl.sportmedics.common.enums.StudentOperationalFilter;
 import cl.sportmedics.common.enums.StudentStatus;
 import cl.sportmedics.common.exception.ResourceNotFoundException;
+import cl.sportmedics.common.util.CsvUtils;
+import cl.sportmedics.membership.entity.Membership;
+import cl.sportmedics.membership.repository.MembershipRepository;
+import cl.sportmedics.payment.repository.PaymentRepository;
 import cl.sportmedics.security.service.CurrentUserProvider;
 import cl.sportmedics.student.dto.ChangeStudentStatusRequest;
 import cl.sportmedics.student.dto.CreateStudentRequest;
@@ -14,12 +21,20 @@ import cl.sportmedics.student.repository.StudentRepository;
 import cl.sportmedics.student.repository.StudentSpecifications;
 import cl.sportmedics.user.entity.User;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Clock;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 @Service
@@ -28,28 +43,106 @@ public class StudentService {
     private static final String ENTITY_NAME = "STUDENT";
 
     private final StudentRepository studentRepository;
+    private final MembershipRepository membershipRepository;
+    private final PaymentRepository paymentRepository;
     private final CurrentUserProvider currentUserProvider;
     private final AuditService auditService;
+    private final Clock clock;
 
     public StudentService(
             StudentRepository studentRepository,
+            MembershipRepository membershipRepository,
+            PaymentRepository paymentRepository,
             CurrentUserProvider currentUserProvider,
-            AuditService auditService
+            AuditService auditService,
+            Clock clock
     ) {
         this.studentRepository = studentRepository;
+        this.membershipRepository = membershipRepository;
+        this.paymentRepository = paymentRepository;
         this.currentUserProvider = currentUserProvider;
         this.auditService = auditService;
+        this.clock = clock;
     }
 
     @Transactional(readOnly = true)
-    public Page<StudentResponse> findAll(String query, StudentStatus status, Pageable pageable) {
-        return studentRepository.findAll(StudentSpecifications.withFilters(query, status), pageable)
-                .map(StudentResponse::from);
+    public Page<StudentResponse> findAll(
+            String query,
+            StudentStatus status,
+            StudentOperationalFilter membershipFilter,
+            Pageable pageable
+    ) {
+        LocalDate today = LocalDate.now(clock);
+        Page<Student> page = studentRepository.findAll(
+                StudentSpecifications.withFilters(query, status, membershipFilter, today),
+                pageable
+        );
+        List<StudentResponse> enriched = enrichStudents(page.getContent(), today);
+        return new PageImpl<>(enriched, pageable, page.getTotalElements());
     }
 
     @Transactional(readOnly = true)
     public StudentResponse findById(Long id) {
-        return StudentResponse.from(getStudentOrThrow(id));
+        Student student = getStudentOrThrow(id);
+        return enrichStudents(List.of(student), LocalDate.now(clock)).getFirst();
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] exportCsv(
+            String query,
+            StudentStatus status,
+            StudentOperationalFilter membershipFilter,
+            Sort sort
+    ) {
+        LocalDate today = LocalDate.now(clock);
+        Sort effectiveSort = (sort != null && sort.isSorted())
+                ? sort
+                : Sort.by(Sort.Order.asc("lastName"), Sort.Order.asc("firstName"));
+
+        List<Student> students = studentRepository.findAll(
+                StudentSpecifications.withFilters(query, status, membershipFilter, today),
+                effectiveSort
+        );
+        List<StudentResponse> enriched = enrichStudents(students, today);
+
+        List<String> headers = List.of(
+                "ID",
+                "Nombre",
+                "Apellido",
+                "Teléfono",
+                "Correo",
+                "Fecha Inscripción",
+                "Estado Alumno",
+                "Plan Actual",
+                "Vigencia Desde",
+                "Vigencia Hasta",
+                "Estado Membresía",
+                "Precio Acordado",
+                "Saldo Pendiente",
+                "Observaciones"
+        );
+
+        List<List<String>> rows = new ArrayList<>(enriched.size());
+        for (StudentResponse s : enriched) {
+            StudentResponse.MembershipSummary m = s.latestMembership();
+            rows.add(List.of(
+                    String.valueOf(s.id()),
+                    s.firstName(),
+                    s.lastName(),
+                    s.phone(),
+                    s.email() != null ? s.email() : "",
+                    s.registrationDate() != null ? s.registrationDate().toString() : "",
+                    s.status().name(),
+                    m != null ? m.planNameSnapshot() : "Sin membresía",
+                    m != null ? m.startDate().toString() : "",
+                    m != null ? m.endDate().toString() : "",
+                    m != null ? m.status().name() : "",
+                    m != null ? m.price().toPlainString() : "",
+                    s.totalPendingBalance().toPlainString(),
+                    s.notes() != null ? s.notes() : ""
+            ));
+        }
+        return CsvUtils.buildCsvBytes(headers, rows);
     }
 
     @Transactional
@@ -59,7 +152,7 @@ public class StudentService {
         student.setLastName(request.lastName().trim());
         student.setPhone(request.phone().trim());
         student.setEmail(normalizeOptionalEmail(request.email()));
-        student.setRegistrationDate(request.registrationDate() != null ? request.registrationDate() : LocalDate.now());
+        student.setRegistrationDate(request.registrationDate() != null ? request.registrationDate() : LocalDate.now(clock));
         student.setStatus(StudentStatus.ACTIVE);
         student.setNotes(normalizeOptionalText(request.notes()));
 
@@ -101,7 +194,7 @@ public class StudentService {
         details.put("newPhone", saved.getPhone());
         auditService.record(actor, AuditAction.STUDENT_UPDATED, ENTITY_NAME, saved.getId(), details);
 
-        return StudentResponse.from(saved);
+        return enrichStudents(List.of(saved), LocalDate.now(clock)).getFirst();
     }
 
     @Transactional
@@ -119,7 +212,91 @@ public class StudentService {
                 "newStatus", newStatus.name()
         ));
 
-        return StudentResponse.from(saved);
+        return enrichStudents(List.of(saved), LocalDate.now(clock)).getFirst();
+    }
+
+    private List<StudentResponse> enrichStudents(List<Student> students, LocalDate today) {
+        if (students.isEmpty()) {
+            return List.of();
+        }
+        List<Long> studentIds = students.stream().map(Student::getId).toList();
+        List<Membership> allMemberships = membershipRepository.findByStudentIdInOrderByEndDateDesc(studentIds);
+
+        List<Long> membershipIds = allMemberships.stream().map(Membership::getId).toList();
+        Map<Long, BigDecimal> paidByMembership = new HashMap<>();
+        if (!membershipIds.isEmpty()) {
+            for (Object[] row : paymentRepository.sumAmountByMembershipIdsAndStatus(membershipIds, PaymentStatus.VALID)) {
+                Long memId = ((Number) row[0]).longValue();
+                BigDecimal amount = (BigDecimal) row[1];
+                paidByMembership.put(memId, amount != null ? amount : BigDecimal.ZERO);
+            }
+        }
+
+        Map<Long, List<Membership>> membershipsByStudent = new HashMap<>();
+        for (Membership m : allMemberships) {
+            membershipsByStudent.computeIfAbsent(m.getStudent().getId(), k -> new ArrayList<>()).add(m);
+        }
+
+        LocalDate expiringCutoff = today.plusDays(7);
+        List<StudentResponse> results = new ArrayList<>(students.size());
+
+        for (Student student : students) {
+            List<Membership> studentMemberships = membershipsByStudent.getOrDefault(student.getId(), List.of());
+            BigDecimal totalPending = BigDecimal.ZERO;
+            Membership chosen = null;
+
+            for (Membership m : studentMemberships) {
+                if (m.getStatus() == MembershipStatus.CANCELLED) {
+                    continue;
+                }
+                BigDecimal paid = paidByMembership.getOrDefault(m.getId(), BigDecimal.ZERO);
+                BigDecimal balance = m.getPrice().subtract(paid);
+                if (balance.compareTo(BigDecimal.ZERO) > 0) {
+                    totalPending = totalPending.add(balance);
+                }
+                if (chosen == null) {
+                    chosen = m;
+                } else {
+                    boolean currentIsActive = m.getStatus() == MembershipStatus.ACTIVE && !m.getEndDate().isBefore(today);
+                    boolean chosenIsActive = chosen.getStatus() == MembershipStatus.ACTIVE && !chosen.getEndDate().isBefore(today);
+                    if (currentIsActive && !chosenIsActive) {
+                        chosen = m;
+                    }
+                }
+            }
+
+            StudentResponse.MembershipSummary summary = null;
+            if (chosen != null) {
+                MembershipStatus effectiveStatus = (chosen.getStatus() == MembershipStatus.ACTIVE
+                        && chosen.getEndDate().isBefore(today))
+                        ? MembershipStatus.EXPIRED
+                        : chosen.getStatus();
+                BigDecimal paid = paidByMembership.getOrDefault(chosen.getId(), BigDecimal.ZERO)
+                        .setScale(2, RoundingMode.HALF_UP);
+                BigDecimal price = chosen.getPrice().setScale(2, RoundingMode.HALF_UP);
+                BigDecimal balance = price.subtract(paid).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+                boolean expiringSoon = effectiveStatus == MembershipStatus.ACTIVE
+                        && !chosen.getEndDate().isBefore(today)
+                        && !chosen.getEndDate().isAfter(expiringCutoff);
+
+                summary = new StudentResponse.MembershipSummary(
+                        chosen.getId(),
+                        chosen.getPlan().getId(),
+                        chosen.getPlanNameSnapshot(),
+                        chosen.getStartDate(),
+                        chosen.getEndDate(),
+                        price,
+                        paid,
+                        balance,
+                        effectiveStatus,
+                        expiringSoon
+                );
+            }
+
+            results.add(StudentResponse.from(student, summary, totalPending));
+        }
+
+        return results;
     }
 
     private Student getStudentOrThrow(Long id) {

@@ -14,6 +14,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -38,6 +39,9 @@ public interface MembershipRepository extends JpaRepository<Membership, Long>, J
 
     @EntityGraph(attributePaths = {"student", "plan", "createdBy"})
     List<Membership> findByStudentIdOrderByStartDateDesc(Long studentId);
+
+    @EntityGraph(attributePaths = {"student", "plan"})
+    List<Membership> findByStudentIdInOrderByEndDateDesc(Collection<Long> studentIds);
 
     Page<Membership> findByStatus(MembershipStatus status, Pageable pageable);
 

@@ -1,14 +1,20 @@
 package cl.sportmedics.audit.service;
 
+import cl.sportmedics.audit.dto.AuditLogResponse;
 import cl.sportmedics.audit.entity.AuditLog;
 import cl.sportmedics.audit.repository.AuditLogRepository;
+import cl.sportmedics.audit.repository.AuditLogSpecifications;
 import cl.sportmedics.common.enums.AuditAction;
+import cl.sportmedics.common.exception.BusinessRuleException;
 import cl.sportmedics.user.entity.User;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.LocalDate;
 import java.util.Map;
 
 @Service
@@ -20,6 +26,24 @@ public class AuditService {
     public AuditService(AuditLogRepository auditLogRepository, ObjectMapper objectMapper) {
         this.auditLogRepository = auditLogRepository;
         this.objectMapper = objectMapper;
+    }
+
+    @Transactional(readOnly = true)
+    public Page<AuditLogResponse> findAll(
+            AuditAction action,
+            String entityName,
+            Long userId,
+            LocalDate fromDate,
+            LocalDate toDate,
+            Pageable pageable
+    ) {
+        if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
+            throw new BusinessRuleException("La fecha inicial no puede ser posterior a la fecha final");
+        }
+        return auditLogRepository.findAll(
+                AuditLogSpecifications.withFilters(action, entityName, userId, fromDate, toDate),
+                pageable
+        ).map(AuditLogResponse::from);
     }
 
     @Transactional(propagation = Propagation.REQUIRED)

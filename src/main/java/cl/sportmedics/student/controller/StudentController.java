@@ -2,6 +2,7 @@ package cl.sportmedics.student.controller;
 
 import cl.sportmedics.attendance.dto.AttendanceResponse;
 import cl.sportmedics.attendance.service.AttendanceService;
+import cl.sportmedics.common.enums.StudentOperationalFilter;
 import cl.sportmedics.common.enums.StudentStatus;
 import cl.sportmedics.membership.dto.MembershipResponse;
 import cl.sportmedics.membership.service.MembershipService;
@@ -19,6 +20,9 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -59,13 +63,29 @@ public class StudentController {
     }
 
     @GetMapping
-    @Operation(summary = "Listar alumnos paginados con búsqueda por nombre o teléfono y filtro por estado")
+    @Operation(summary = "Listar alumnos paginados con resumen de membresía, saldo, búsqueda, filtros y orden")
     public ResponseEntity<Page<StudentResponse>> findAll(
             @RequestParam(required = false) String query,
             @RequestParam(required = false) StudentStatus status,
+            @RequestParam(required = false) StudentOperationalFilter membershipFilter,
             @PageableDefault(size = 20, sort = {"lastName", "firstName"}, direction = Sort.Direction.ASC) Pageable pageable
     ) {
-        return ResponseEntity.ok(studentService.findAll(query, status, pageable));
+        return ResponseEntity.ok(studentService.findAll(query, status, membershipFilter, pageable));
+    }
+
+    @GetMapping(value = "/export", produces = "text/csv; charset=UTF-8")
+    @Operation(summary = "Exportar lista completa de alumnos filtrada en CSV compatible con Excel")
+    public ResponseEntity<byte[]> exportCsv(
+            @RequestParam(required = false) String query,
+            @RequestParam(required = false) StudentStatus status,
+            @RequestParam(required = false) StudentOperationalFilter membershipFilter,
+            Sort sort
+    ) {
+        byte[] csvBytes = studentService.exportCsv(query, status, membershipFilter, sort);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.parseMediaType("text/csv; charset=UTF-8"));
+        headers.setContentDisposition(ContentDisposition.attachment().filename("alumnos-sportmedics.csv").build());
+        return ResponseEntity.ok().headers(headers).body(csvBytes);
     }
 
     @GetMapping("/{id}")

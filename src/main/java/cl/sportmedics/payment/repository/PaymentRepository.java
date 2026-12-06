@@ -4,6 +4,7 @@ import cl.sportmedics.common.enums.PaymentStatus;
 import cl.sportmedics.payment.entity.Payment;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -22,6 +23,10 @@ public interface PaymentRepository extends JpaRepository<Payment, Long>, JpaSpec
     @Override
     @EntityGraph(attributePaths = {"student", "membership", "dailyPassPlan", "registeredBy", "voidedBy"})
     Page<Payment> findAll(Specification<Payment> spec, Pageable pageable);
+
+    @Override
+    @EntityGraph(attributePaths = {"student", "membership", "dailyPassPlan", "registeredBy", "voidedBy"})
+    List<Payment> findAll(Specification<Payment> spec, Sort sort);
 
     @EntityGraph(attributePaths = {"student", "membership", "dailyPassPlan", "registeredBy", "voidedBy"})
     Optional<Payment> findDetailedById(Long id);
