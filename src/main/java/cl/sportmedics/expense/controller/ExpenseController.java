@@ -1,6 +1,7 @@
 package cl.sportmedics.expense.controller;
 
 import cl.sportmedics.common.enums.ExpenseCategory;
+import cl.sportmedics.common.util.ExcelExportUtils;
 import cl.sportmedics.expense.dto.ExpenseResponse;
 import cl.sportmedics.expense.dto.RegisterExpenseRequest;
 import cl.sportmedics.expense.service.ExpenseService;
@@ -51,18 +52,19 @@ public class ExpenseController {
         return ResponseEntity.ok(expenseService.findAll(category, fromDate, toDate, pageable));
     }
 
-    @GetMapping(value = "/export", produces = "text/csv; charset=UTF-8")
-    @Operation(summary = "Exportar gastos filtrados en CSV compatible con Excel (solo OWNER)")
-    public ResponseEntity<byte[]> exportCsv(
+    @GetMapping(value = "/export", produces = ExcelExportUtils.XLSX_MEDIA_TYPE)
+    @Operation(summary = "Exportar gastos filtrados en Excel (.xlsx) (solo OWNER)")
+    public ResponseEntity<byte[]> exportExcel(
             @RequestParam(required = false) ExpenseCategory category,
             @RequestParam(required = false) LocalDate fromDate,
             @RequestParam(required = false) LocalDate toDate
     ) {
-        byte[] csvBytes = expenseService.exportCsv(category, fromDate, toDate);
+        byte[] xlsxBytes = expenseService.exportExcel(category, fromDate, toDate);
+        String filename = expenseService.buildExportFilename();
         HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.parseMediaType("text/csv; charset=UTF-8"));
-        headers.setContentDisposition(ContentDisposition.attachment().filename("gastos-sportmedics.csv").build());
-        return ResponseEntity.ok().headers(headers).body(csvBytes);
+        headers.setContentType(MediaType.parseMediaType(ExcelExportUtils.XLSX_MEDIA_TYPE));
+        headers.setContentDisposition(ContentDisposition.attachment().filename(filename).build());
+        return ResponseEntity.ok().headers(headers).body(xlsxBytes);
     }
 
     @GetMapping("/{id}")

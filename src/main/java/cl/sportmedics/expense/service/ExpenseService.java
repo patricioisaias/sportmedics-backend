@@ -5,7 +5,9 @@ import cl.sportmedics.common.enums.AuditAction;
 import cl.sportmedics.common.enums.ExpenseCategory;
 import cl.sportmedics.common.exception.BusinessRuleException;
 import cl.sportmedics.common.exception.ResourceNotFoundException;
-import cl.sportmedics.common.util.CsvUtils;
+import cl.sportmedics.common.util.ExcelExportUtils;
+import cl.sportmedics.common.util.ExcelExportUtils.CellVal;
+import cl.sportmedics.common.util.ExcelExportUtils.ColumnSpec;
 import cl.sportmedics.expense.dto.ExpenseResponse;
 import cl.sportmedics.expense.dto.RegisterExpenseRequest;
 import cl.sportmedics.expense.entity.Expense;
@@ -64,7 +66,7 @@ public class ExpenseService {
     }
 
     @Transactional(readOnly = true)
-    public byte[] exportCsv(ExpenseCategory category, LocalDate fromDate, LocalDate toDate) {
+    public byte[] exportExcel(ExpenseCategory category, LocalDate fromDate, LocalDate toDate) {
         if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
             throw new BusinessRuleException("La fecha inicial no puede ser posterior a la fecha final");
         }
@@ -72,19 +74,30 @@ public class ExpenseService {
                 ExpenseSpecifications.withFilters(category, fromDate, toDate),
                 Sort.by(Sort.Direction.DESC, "expenseDate")
         );
-        List<String> headers = List.of("ID", "Fecha", "Categoría", "Descripción", "Monto", "Registrado Por");
-        List<List<String>> rows = expenses.stream()
+        List<ColumnSpec> columns = List.of(
+                new ColumnSpec("ID", 8),
+                new ColumnSpec("Fecha", 14),
+                new ColumnSpec("Categoría", 20),
+                new ColumnSpec("Descripción", 36),
+                new ColumnSpec("Monto", 16),
+                new ColumnSpec("Registrado Por", 24)
+        );
+        List<List<CellVal>> rows = expenses.stream()
                 .map(ExpenseResponse::from)
                 .map(e -> List.of(
-                        String.valueOf(e.id()),
-                        e.expenseDate().toString(),
-                        e.category().name(),
-                        e.description(),
-                        e.amount().toPlainString(),
-                        e.registeredByName()
+                        ExcelExportUtils.integer(e.id()),
+                        ExcelExportUtils.date(e.expenseDate()),
+                        ExcelExportUtils.text(ExcelExportUtils.expenseCategoryLabel(e.category())),
+                        ExcelExportUtils.text(e.description()),
+                        ExcelExportUtils.money(e.amount()),
+                        ExcelExportUtils.text(e.registeredByName())
                 ))
                 .toList();
-        return CsvUtils.buildCsvBytes(headers, rows);
+        return ExcelExportUtils.buildWorkbook("Gastos", columns, rows);
+    }
+
+    public String buildExportFilename() {
+        return "sportmedics-gastos-" + LocalDate.now(clock) + ".xlsx";
     }
 
     @Transactional(readOnly = true)

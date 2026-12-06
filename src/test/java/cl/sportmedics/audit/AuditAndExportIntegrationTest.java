@@ -137,11 +137,19 @@ class AuditAndExportIntegrationTest {
         assertSingleResult(trainer, "/api/v1/students?query=" + suffix + "&membershipFilter=EXPIRED", stuExpired);
         assertSingleResult(trainer, "/api/v1/students?query=" + suffix + "&membershipFilter=NO_MEMBERSHIP", stuNoMem);
 
-        // Exportación CSV alumnos (TRAINER permitido)
-        HttpResponse<String> csvResp = trainer.get("/api/v1/students/export?query=" + suffix + "&sort=firstName,asc");
-        assertThat(csvResp.statusCode()).isEqualTo(200);
-        assertThat(csvResp.body()).startsWith("\uFEFFID;Nombre;Apellido;");
-        assertThat(csvResp.body()).contains("Ana;Alpha_" + suffix).contains("10000.00");
+        // Exportación Excel .xlsx alumnos (TRAINER permitido) con fecha y filtro en el nombre
+        HttpResponse<byte[]> xlsxResp = trainer.getBytes(
+                "/api/v1/students/export?query=" + suffix + "&membershipFilter=EXPIRING&sort=firstName,asc"
+        );
+        assertThat(xlsxResp.statusCode()).isEqualTo(200);
+        assertThat(xlsxResp.headers().firstValue("Content-Type").orElse(""))
+                .contains("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        assertThat(xlsxResp.headers().firstValue("Content-Disposition").orElse(""))
+                .contains("sportmedics-alumnos-por-vencer-" + today + ".xlsx");
+        assertThat(xlsxResp.body().length).isGreaterThan(500);
+        // Archivo .xlsx es un contenedor ZIP que comienza con "PK"
+        assertThat(xlsxResp.body()[0]).isEqualTo((byte) 'P');
+        assertThat(xlsxResp.body()[1]).isEqualTo((byte) 'K');
     }
 
     @Test
@@ -170,14 +178,20 @@ class AuditAndExportIntegrationTest {
         assertThat(auditResp.statusCode()).isEqualTo(200);
         assertThat(objectMapper.readTree(auditResp.body()).get("page").get("totalElements").asInt()).isGreaterThanOrEqualTo(1);
 
-        HttpResponse<String> paymentsCsv = owner.get("/api/v1/payments/export");
-        assertThat(paymentsCsv.statusCode()).isEqualTo(200);
-        assertThat(paymentsCsv.body()).startsWith("\uFEFFID;Fecha Pago;Tipo;");
+        LocalDate today = LocalDate.now(CHILE_ZONE);
+        HttpResponse<byte[]> paymentsXlsx = owner.getBytes("/api/v1/payments/export");
+        assertThat(paymentsXlsx.statusCode()).isEqualTo(200);
+        assertThat(paymentsXlsx.headers().firstValue("Content-Disposition").orElse(""))
+                .contains("sportmedics-pagos-" + today + ".xlsx");
+        assertThat(paymentsXlsx.body()[0]).isEqualTo((byte) 'P');
+        assertThat(paymentsXlsx.body()[1]).isEqualTo((byte) 'K');
 
-        HttpResponse<String> expensesCsv = owner.get("/api/v1/expenses/export");
-        assertThat(expensesCsv.statusCode()).isEqualTo(200);
-        assertThat(expensesCsv.body()).startsWith("\uFEFFID;Fecha;Categoría;");
-        assertThat(expensesCsv.body()).contains("Gasto CSV " + suffix);
+        HttpResponse<byte[]> expensesXlsx = owner.getBytes("/api/v1/expenses/export");
+        assertThat(expensesXlsx.statusCode()).isEqualTo(200);
+        assertThat(expensesXlsx.headers().firstValue("Content-Disposition").orElse(""))
+                .contains("sportmedics-gastos-" + today + ".xlsx");
+        assertThat(expensesXlsx.body()[0]).isEqualTo((byte) 'P');
+        assertThat(expensesXlsx.body()[1]).isEqualTo((byte) 'K');
     }
 
     private void assertSingleResult(TestApiSession session, String url, Long expectedStudentId) throws Exception {

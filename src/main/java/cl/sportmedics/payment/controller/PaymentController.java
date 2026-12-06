@@ -3,6 +3,7 @@ package cl.sportmedics.payment.controller;
 import cl.sportmedics.common.enums.PaymentMethod;
 import cl.sportmedics.common.enums.PaymentStatus;
 import cl.sportmedics.common.enums.PaymentType;
+import cl.sportmedics.common.util.ExcelExportUtils;
 import cl.sportmedics.payment.dto.PaymentResponse;
 import cl.sportmedics.payment.dto.RegisterPaymentRequest;
 import cl.sportmedics.payment.dto.VoidPaymentRequest;
@@ -60,10 +61,10 @@ public class PaymentController {
         );
     }
 
-    @GetMapping(value = "/export", produces = "text/csv; charset=UTF-8")
+    @GetMapping(value = "/export", produces = ExcelExportUtils.XLSX_MEDIA_TYPE)
     @PreAuthorize("hasRole('OWNER')")
-    @Operation(summary = "Exportar pagos filtrados en CSV compatible con Excel (solo OWNER)")
-    public ResponseEntity<byte[]> exportCsv(
+    @Operation(summary = "Exportar pagos filtrados en Excel (.xlsx) (solo OWNER)")
+    public ResponseEntity<byte[]> exportExcel(
             @RequestParam(required = false) PaymentType type,
             @RequestParam(required = false) PaymentStatus status,
             @RequestParam(required = false) PaymentMethod method,
@@ -72,11 +73,12 @@ public class PaymentController {
             @RequestParam(required = false) LocalDate fromDate,
             @RequestParam(required = false) LocalDate toDate
     ) {
-        byte[] csvBytes = paymentService.exportCsv(type, status, method, studentId, membershipId, fromDate, toDate);
+        byte[] xlsxBytes = paymentService.exportExcel(type, status, method, studentId, membershipId, fromDate, toDate);
+        String filename = paymentService.buildExportFilename();
         HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.parseMediaType("text/csv; charset=UTF-8"));
-        headers.setContentDisposition(ContentDisposition.attachment().filename("pagos-sportmedics.csv").build());
-        return ResponseEntity.ok().headers(headers).body(csvBytes);
+        headers.setContentType(MediaType.parseMediaType(ExcelExportUtils.XLSX_MEDIA_TYPE));
+        headers.setContentDisposition(ContentDisposition.attachment().filename(filename).build());
+        return ResponseEntity.ok().headers(headers).body(xlsxBytes);
     }
 
     @GetMapping("/{id}")

@@ -4,6 +4,7 @@ import cl.sportmedics.attendance.dto.AttendanceResponse;
 import cl.sportmedics.attendance.service.AttendanceService;
 import cl.sportmedics.common.enums.StudentOperationalFilter;
 import cl.sportmedics.common.enums.StudentStatus;
+import cl.sportmedics.common.util.ExcelExportUtils;
 import cl.sportmedics.membership.dto.MembershipResponse;
 import cl.sportmedics.membership.service.MembershipService;
 import cl.sportmedics.payment.dto.PaymentResponse;
@@ -73,19 +74,20 @@ public class StudentController {
         return ResponseEntity.ok(studentService.findAll(query, status, membershipFilter, pageable));
     }
 
-    @GetMapping(value = "/export", produces = "text/csv; charset=UTF-8")
-    @Operation(summary = "Exportar lista completa de alumnos filtrada en CSV compatible con Excel")
-    public ResponseEntity<byte[]> exportCsv(
+    @GetMapping(value = "/export", produces = ExcelExportUtils.XLSX_MEDIA_TYPE)
+    @Operation(summary = "Exportar lista completa de alumnos filtrada en Excel (.xlsx)")
+    public ResponseEntity<byte[]> exportExcel(
             @RequestParam(required = false) String query,
             @RequestParam(required = false) StudentStatus status,
             @RequestParam(required = false) StudentOperationalFilter membershipFilter,
             Sort sort
     ) {
-        byte[] csvBytes = studentService.exportCsv(query, status, membershipFilter, sort);
+        byte[] xlsxBytes = studentService.exportExcel(query, status, membershipFilter, sort);
+        String filename = studentService.buildExportFilename(membershipFilter);
         HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.parseMediaType("text/csv; charset=UTF-8"));
-        headers.setContentDisposition(ContentDisposition.attachment().filename("alumnos-sportmedics.csv").build());
-        return ResponseEntity.ok().headers(headers).body(csvBytes);
+        headers.setContentType(MediaType.parseMediaType(ExcelExportUtils.XLSX_MEDIA_TYPE));
+        headers.setContentDisposition(ContentDisposition.attachment().filename(filename).build());
+        return ResponseEntity.ok().headers(headers).body(xlsxBytes);
     }
 
     @GetMapping("/{id}")

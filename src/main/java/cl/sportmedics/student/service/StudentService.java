@@ -7,7 +7,9 @@ import cl.sportmedics.common.enums.PaymentStatus;
 import cl.sportmedics.common.enums.StudentOperationalFilter;
 import cl.sportmedics.common.enums.StudentStatus;
 import cl.sportmedics.common.exception.ResourceNotFoundException;
-import cl.sportmedics.common.util.CsvUtils;
+import cl.sportmedics.common.util.ExcelExportUtils;
+import cl.sportmedics.common.util.ExcelExportUtils.CellVal;
+import cl.sportmedics.common.util.ExcelExportUtils.ColumnSpec;
 import cl.sportmedics.membership.entity.Membership;
 import cl.sportmedics.membership.repository.MembershipRepository;
 import cl.sportmedics.payment.repository.PaymentRepository;
@@ -88,7 +90,7 @@ public class StudentService {
     }
 
     @Transactional(readOnly = true)
-    public byte[] exportCsv(
+    public byte[] exportExcel(
             String query,
             StudentStatus status,
             StudentOperationalFilter membershipFilter,
@@ -105,44 +107,48 @@ public class StudentService {
         );
         List<StudentResponse> enriched = enrichStudents(students, today);
 
-        List<String> headers = List.of(
-                "ID",
-                "Nombre",
-                "Apellido",
-                "Teléfono",
-                "Correo",
-                "Fecha Inscripción",
-                "Estado Alumno",
-                "Plan Actual",
-                "Vigencia Desde",
-                "Vigencia Hasta",
-                "Estado Membresía",
-                "Precio Acordado",
-                "Saldo Pendiente",
-                "Observaciones"
+        List<ColumnSpec> columns = List.of(
+                new ColumnSpec("ID", 8),
+                new ColumnSpec("Nombre", 18),
+                new ColumnSpec("Apellido", 18),
+                new ColumnSpec("Teléfono", 18),
+                new ColumnSpec("Correo", 26),
+                new ColumnSpec("Inscripción", 15),
+                new ColumnSpec("Estado Alumno", 15),
+                new ColumnSpec("Plan Actual", 24),
+                new ColumnSpec("Vigencia Desde", 16),
+                new ColumnSpec("Vigencia Hasta", 16),
+                new ColumnSpec("Estado Membresía", 18),
+                new ColumnSpec("Precio Acordado", 17),
+                new ColumnSpec("Saldo Pendiente", 17),
+                new ColumnSpec("Observaciones", 34)
         );
 
-        List<List<String>> rows = new ArrayList<>(enriched.size());
+        List<List<CellVal>> rows = new ArrayList<>(enriched.size());
         for (StudentResponse s : enriched) {
             StudentResponse.MembershipSummary m = s.latestMembership();
             rows.add(List.of(
-                    String.valueOf(s.id()),
-                    s.firstName(),
-                    s.lastName(),
-                    s.phone(),
-                    s.email() != null ? s.email() : "",
-                    s.registrationDate() != null ? s.registrationDate().toString() : "",
-                    s.status().name(),
-                    m != null ? m.planNameSnapshot() : "Sin membresía",
-                    m != null ? m.startDate().toString() : "",
-                    m != null ? m.endDate().toString() : "",
-                    m != null ? m.status().name() : "",
-                    m != null ? m.price().toPlainString() : "",
-                    s.totalPendingBalance().toPlainString(),
-                    s.notes() != null ? s.notes() : ""
+                    ExcelExportUtils.integer(s.id()),
+                    ExcelExportUtils.text(s.firstName()),
+                    ExcelExportUtils.text(s.lastName()),
+                    ExcelExportUtils.text(s.phone()),
+                    ExcelExportUtils.text(s.email()),
+                    ExcelExportUtils.date(s.registrationDate()),
+                    ExcelExportUtils.text(ExcelExportUtils.studentStatusLabel(s.status())),
+                    ExcelExportUtils.text(m != null ? m.planNameSnapshot() : "Sin membresía"),
+                    ExcelExportUtils.date(m != null ? m.startDate() : null),
+                    ExcelExportUtils.date(m != null ? m.endDate() : null),
+                    ExcelExportUtils.text(m != null ? ExcelExportUtils.membershipStatusLabel(m.status()) : ""),
+                    ExcelExportUtils.money(m != null ? m.price() : null),
+                    ExcelExportUtils.money(s.totalPendingBalance()),
+                    ExcelExportUtils.text(s.notes())
             ));
         }
-        return CsvUtils.buildCsvBytes(headers, rows);
+        return ExcelExportUtils.buildWorkbook("Alumnos", columns, rows);
+    }
+
+    public String buildExportFilename(StudentOperationalFilter membershipFilter) {
+        return "sportmedics-alumnos" + ExcelExportUtils.filterSlug(membershipFilter) + "-" + LocalDate.now(clock) + ".xlsx";
     }
 
     @Transactional

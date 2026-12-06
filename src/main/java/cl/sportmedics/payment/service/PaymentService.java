@@ -8,7 +8,9 @@ import cl.sportmedics.common.enums.PaymentStatus;
 import cl.sportmedics.common.enums.PaymentType;
 import cl.sportmedics.common.exception.BusinessRuleException;
 import cl.sportmedics.common.exception.ResourceNotFoundException;
-import cl.sportmedics.common.util.CsvUtils;
+import cl.sportmedics.common.util.ExcelExportUtils;
+import cl.sportmedics.common.util.ExcelExportUtils.CellVal;
+import cl.sportmedics.common.util.ExcelExportUtils.ColumnSpec;
 import cl.sportmedics.daily_pass.entity.DailyPassPlan;
 import cl.sportmedics.daily_pass.repository.DailyPassPlanRepository;
 import cl.sportmedics.membership.entity.Membership;
@@ -90,7 +92,7 @@ public class PaymentService {
     }
 
     @Transactional(readOnly = true)
-    public byte[] exportCsv(
+    public byte[] exportExcel(
             PaymentType type,
             PaymentStatus status,
             PaymentMethod method,
@@ -106,40 +108,44 @@ public class PaymentService {
                 PaymentSpecifications.withFilters(type, status, method, studentId, membershipId, fromDate, toDate),
                 Sort.by(Sort.Direction.DESC, "paidAt")
         );
-        List<String> headers = List.of(
-                "ID",
-                "Fecha Pago",
-                "Tipo",
-                "Estado",
-                "Alumno",
-                "Plan / Producto",
-                "Método",
-                "Monto",
-                "Válido Para",
-                "Registrado Por",
-                "Descripción",
-                "Motivo Anulación"
+        List<ColumnSpec> columns = List.of(
+                new ColumnSpec("ID", 8),
+                new ColumnSpec("Fecha Pago", 19),
+                new ColumnSpec("Tipo", 15),
+                new ColumnSpec("Estado", 12),
+                new ColumnSpec("Alumno", 24),
+                new ColumnSpec("Plan / Producto", 24),
+                new ColumnSpec("Método", 16),
+                new ColumnSpec("Monto", 16),
+                new ColumnSpec("Válido Para", 14),
+                new ColumnSpec("Registrado Por", 22),
+                new ColumnSpec("Descripción", 30),
+                new ColumnSpec("Motivo Anulación", 28)
         );
-        List<List<String>> rows = payments.stream()
+        List<List<CellVal>> rows = payments.stream()
                 .map(PaymentResponse::from)
                 .map(p -> List.of(
-                        String.valueOf(p.id()),
-                        p.paidAt() != null ? p.paidAt().toString() : "",
-                        p.type().name(),
-                        p.status().name(),
-                        p.studentFullName() != null ? p.studentFullName() : "Anónimo",
-                        p.membershipPlanName() != null
+                        ExcelExportUtils.integer(p.id()),
+                        ExcelExportUtils.dateTime(p.paidAt()),
+                        ExcelExportUtils.text(ExcelExportUtils.paymentTypeLabel(p.type())),
+                        ExcelExportUtils.text(ExcelExportUtils.paymentStatusLabel(p.status())),
+                        ExcelExportUtils.text(p.studentFullName() != null ? p.studentFullName() : "Anónimo"),
+                        ExcelExportUtils.text(p.membershipPlanName() != null
                                 ? p.membershipPlanName()
-                                : (p.dailyPassPlanName() != null ? p.dailyPassPlanName() : ""),
-                        p.method().name(),
-                        p.amount().toPlainString(),
-                        p.validOn() != null ? p.validOn().toString() : "",
-                        p.registeredByName(),
-                        p.description() != null ? p.description() : "",
-                        p.voidReason() != null ? p.voidReason() : ""
+                                : (p.dailyPassPlanName() != null ? p.dailyPassPlanName() : "")),
+                        ExcelExportUtils.text(ExcelExportUtils.paymentMethodLabel(p.method())),
+                        ExcelExportUtils.money(p.amount()),
+                        ExcelExportUtils.date(p.validOn()),
+                        ExcelExportUtils.text(p.registeredByName()),
+                        ExcelExportUtils.text(p.description()),
+                        ExcelExportUtils.text(p.voidReason())
                 ))
                 .toList();
-        return CsvUtils.buildCsvBytes(headers, rows);
+        return ExcelExportUtils.buildWorkbook("Pagos", columns, rows);
+    }
+
+    public String buildExportFilename() {
+        return "sportmedics-pagos-" + LocalDate.now(clock) + ".xlsx";
     }
 
     @Transactional(readOnly = true)
